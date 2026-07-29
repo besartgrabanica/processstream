@@ -1,16 +1,7 @@
 <template>
   <div class="chat-interface">
     <div class="sticky-top">
-      <div class="d-flex align-center justify-space-between pa-2 gap-4">
-        <div class="d-flex align-center">
-          <v-icon
-            icon="mdi-chart-timeline-variant"
-            color="primary"
-            size="x-large"
-            class="mr-2"
-          />
-          <span class="app-title">BPMN Assistant</span>
-        </div>
+      <div class="d-flex align-center justify-end pa-2 gap-4">
         <div class="d-flex align-center">
           <v-tooltip text="New chat" location="bottom">
             <template v-slot:activator="{ props }">
@@ -22,6 +13,26 @@
                 variant="text"
                 size="medium"
                 color="blue"
+                class="mr-5"
+              >
+              </v-btn>
+            </template>
+          </v-tooltip>
+
+          <v-tooltip
+            text="Save diagram"
+            v-if="isDownloadReady && !readOnly"
+            location="bottom"
+          >
+            <template v-slot:activator="{ props }">
+              <v-btn
+                v-bind="props"
+                @click="openSaveDialog"
+                :disabled="isLoading"
+                icon="mdi-content-save"
+                variant="text"
+                size="medium"
+                color="primary"
                 class="mr-5"
               >
               </v-btn>
@@ -41,7 +52,7 @@
                 icon="mdi-download"
                 variant="text"
                 size="medium"
-                color="orange"
+                color="secondary"
                 class="mr-5"
               >
               </v-btn>
@@ -61,11 +72,6 @@
               </v-btn>
             </template>
           </v-tooltip>
-          <ModelPicker
-            @select-model="setSelectedModel"
-            :has-images="hasImages"
-            ref="modelPicker"
-          />
         </div>
       </div>
     </div>
@@ -94,7 +100,7 @@
       <div v-if="messages.length === 0">
         <MessageCard
           role="assistant"
-          content="Welcome to BPMN Assistant! I can help you understand and create BPMN processes. Let's start by discussing your BPMN needs or creating a new process from scratch. How would you like to begin?"
+          content="Welcome to ProcessStream! I can help you understand and create BPMN processes. Let's start by discussing your BPMN needs or creating a new process from scratch. How would you like to begin?"
         />
       </div>
 
@@ -147,7 +153,9 @@
           />
           <v-tooltip
             :text="
-              !isOpenAIModel
+              readOnly
+                ? 'You have read-only access'
+                : !isOpenAIModel
                 ? 'Image uploads are only available for OpenAI models'
                 : 'Upload image'
             "
@@ -157,7 +165,7 @@
               <v-btn
                 v-bind="props"
                 @click="triggerFileInput"
-                :disabled="isLoading || !isOpenAIModel"
+                :disabled="isLoading || !isOpenAIModel || readOnly"
                 icon="mdi-image-plus"
                 variant="text"
                 size="small"
@@ -167,23 +175,29 @@
               </v-btn>
             </template>
           </v-tooltip>
-          <v-textarea
-            label="Message BPMN Assistant..."
-            v-model="currentInput"
-            :counter="10000"
-            rows="4"
-            @keydown.enter.prevent="handleKeyDown"
-            @paste="handlePaste"
-            hide-details
-            class="input-textarea"
-            density="comfortable"
-            variant="outlined"
-            bg-color="white"
-          >
-          </v-textarea>
+          <v-tooltip :text="readOnly ? 'You have read-only access' : ''" location="top" :disabled="!readOnly">
+            <template v-slot:activator="{ props }">
+              <v-textarea
+                v-bind="props"
+                label="Message ProcessStream..."
+                v-model="currentInput"
+                :counter="10000"
+                rows="4"
+                :disabled="readOnly"
+                @keydown.enter.prevent="handleKeyDown"
+                @paste="handlePaste"
+                hide-details
+                class="input-textarea"
+                density="comfortable"
+                variant="outlined"
+                bg-color="white"
+              >
+              </v-textarea>
+            </template>
+          </v-tooltip>
           <v-btn
             @click="handleMessageSubmit"
-            :disabled="isLoading || (!currentInput.trim() && selectedImages.length === 0)"
+            :disabled="isLoading || readOnly || (!currentInput.trim() && selectedImages.length === 0)"
             color="primary"
             class="send-button"
             icon="mdi-send"
@@ -216,11 +230,66 @@
         </v-btn>
       </template>
     </v-snackbar>
+
+    <v-dialog v-model="showSaveDialog" max-width="480">
+      <v-card>
+        <v-card-title class="text-h5 pa-4">Save diagram</v-card-title>
+        <v-card-text class="pa-4">
+          <v-text-field
+            v-model="saveDiagramName"
+            label="Diagram name"
+            variant="outlined"
+            density="comfortable"
+            autofocus
+            @keydown.enter="submitSaveDiagram"
+          />
+          <v-checkbox
+            v-model="saveIncludeConversation"
+            label="Also save the conversation"
+            density="comfortable"
+            hide-details
+          />
+          <v-checkbox
+            v-model="saveToNexus"
+            label="Also save to Nexus"
+            density="comfortable"
+            hide-details
+          />
+        </v-card-text>
+        <v-card-actions class="pa-4">
+          <v-spacer />
+          <v-btn
+            variant="text"
+            @click="showSaveDialog = false"
+            :disabled="isSaving"
+          >
+            Cancel
+          </v-btn>
+          <v-btn
+            color="primary"
+            variant="elevated"
+            :disabled="!saveDiagramName.trim() || isSaving"
+            :loading="isSaving"
+            @click="submitSaveDiagram"
+          >
+            Save
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-snackbar
+      v-model="showSaveStatusSnackbar"
+      :timeout="3000"
+      :color="saveStatusColor"
+      location="top"
+    >
+      {{ saveStatusMessage }}
+    </v-snackbar>
   </div>
 </template>
 
 <script>
-import ModelPicker from './ModelPicker.vue';
 import MessageCard from './MessageCard.vue';
 import LoadingIndicator from './LoadingIndicator.vue';
 import ApiKeysModal from './ApiKeysModal.vue';
@@ -228,6 +297,15 @@ import { toRaw } from 'vue';
 import Intent from '../enums/Intent';
 import { bpmnAssistantUrl, isHostedVersion } from '../config';
 import { getApiKeys } from '../utils/apiKeys';
+import { saveDiagram } from '../utils/diagrams';
+import { authFetch } from '../utils/http';
+import { getActiveModel } from '../utils/aiSettings';
+import {
+  modelSelectionState,
+  setSelectedModel,
+  setHasImages,
+  refreshAvailableProviders,
+} from '../utils/modelSelection';
 
 const STREAM_IDLE_TIMEOUT_MS = 10000;
 const STREAM_TOTAL_TIMEOUT_MS = 30000;
@@ -237,7 +315,6 @@ const FINAL_RESPONSE_FALLBACK_MESSAGE =
 export default {
   name: 'ChatInterface',
   components: {
-    ModelPicker,
     MessageCard,
     LoadingIndicator,
     ApiKeysModal,
@@ -248,13 +325,15 @@ export default {
     onDownload: Function,
     isDownloadReady: Boolean,
     process: Object,
+    bpmnXml: String,
+    readOnly: Boolean,
   },
   data() {
     return {
       isLoading: false,
       messages: [],
       currentInput: '',
-      selectedModel: '',
+      modelSelectionState,
       hasError: false,
       errorMessage: '',
       defaultErrorMessage: 'An error occurred while processing your request. Please try again.',
@@ -265,20 +344,58 @@ export default {
       showApiKeysModal: false,
       hasAvailableProviders: false,
       isHostedVersion: isHostedVersion,
+      showSaveDialog: false,
+      saveDiagramName: '',
+      saveIncludeConversation: true,
+      saveToNexus: false,
+      isSaving: false,
+      showSaveStatusSnackbar: false,
+      saveStatusMessage: '',
+      saveStatusColor: 'success',
     };
   },
   computed: {
     isOpenAIModel() {
       return (
-        this.selectedModel === 'gpt-5.6-sol' ||
-        this.selectedModel === 'gpt-5.6-luna'
+        this.modelSelectionState.selectedModel === 'gpt-5.6-sol' ||
+        this.modelSelectionState.selectedModel === 'gpt-5.6-luna'
       );
     },
     hasImages() {
       return this.selectedImages.length > 0 || this.conversationHasImages;
     },
   },
+  watch: {
+    hasImages: {
+      immediate: true,
+      handler(value) {
+        setHasImages(value);
+      },
+    },
+    'modelSelectionState.hasAvailableProviders': {
+      immediate: true,
+      handler(hasProviders) {
+        this.hasAvailableProviders = hasProviders;
+        if (!hasProviders && !this.showApiKeysModal && this.isHostedVersion) {
+          this.showApiKeysModal = true;
+        }
+      },
+    },
+  },
+  mounted() {
+    this.fetchCurrentModel();
+  },
   methods: {
+    async fetchCurrentModel() {
+      try {
+        const model = await getActiveModel();
+        if (model) {
+          setSelectedModel(model);
+        }
+      } catch (error) {
+        console.error('Failed to load the active AI model:', error);
+      }
+    },
     reset() {
       this.messages = [];
       this.currentInput = '';
@@ -287,10 +404,6 @@ export default {
       this.conversationHasImages = false;
       this.onBpmnJsonReceived(null);
       this.onBpmnXmlReceived('');
-    },
-    setSelectedModel(model) {
-      this.selectedModel = model;
-      console.log('Selected model:', model);
     },
     handleKeyDown(event) {
       if (event.shiftKey && event.key === 'Enter') {
@@ -321,8 +434,10 @@ export default {
         return;
       }
 
-      if (!this.selectedModel) {
-        alert('You need to select a model first.');
+      if (!this.modelSelectionState.selectedModel) {
+        this.setError(
+          'No AI model is configured. Ask a superadmin to set one in AI Model settings.'
+        );
         return;
       }
 
@@ -367,7 +482,7 @@ export default {
 
       switch (intent) {
         case Intent.TALK:
-          await this.talk(this.process, this.selectedModel, false);
+          await this.talk(this.process, false);
           this.$nextTick(() => {
             this.scrollToBottom();
           });
@@ -376,13 +491,10 @@ export default {
           this.$nextTick(() => {
             this.scrollToBottom();
           });
-          const { bpmnXml, bpmnJson } = await this.modify(
-            this.process,
-            this.selectedModel
-          );
+          const { bpmnXml, bpmnJson } = await this.modify(this.process);
           this.onBpmnJsonReceived(bpmnJson);
           this.onBpmnXmlReceived(bpmnXml);
-          await this.talk(bpmnJson, this.selectedModel, true); // Make final comment
+          await this.talk(bpmnJson, true); // Make final comment
           this.$nextTick(() => {
             this.scrollToBottom();
           });
@@ -399,12 +511,11 @@ export default {
       const apiKeys = getApiKeys();
       const payload = {
         message_history: toRaw(this.messages),
-        model: this.selectedModel,
         api_keys: apiKeys,
       };
 
       try {
-        const response = await fetch(`${bpmnAssistantUrl}/determine_intent`, {
+        const response = await authFetch(`${bpmnAssistantUrl}/determine_intent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -493,7 +604,7 @@ export default {
       }, STREAM_TOTAL_TIMEOUT_MS);
 
       try {
-        const response = await fetch(`${bpmnAssistantUrl}/talk`, {
+        const response = await authFetch(`${bpmnAssistantUrl}/talk`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -569,12 +680,11 @@ export default {
         clearTimers();
       }
     },
-    async talk(process, selectedModel, needsToBeFinalComment) {
+    async talk(process, needsToBeFinalComment) {
       const apiKeys = getApiKeys();
       const payload = {
         message_history: toRaw(this.messages),
         process: process,
-        model: selectedModel,
         needs_to_be_final_comment: needsToBeFinalComment,
         api_keys: apiKeys,
       };
@@ -628,17 +738,16 @@ export default {
         }
       }
     },
-    async modify(process, selectedModel) {
+    async modify(process) {
       try {
         const apiKeys = getApiKeys();
         const payload = {
           message_history: toRaw(this.messages),
           process: process,
-          model: selectedModel,
           api_keys: apiKeys,
         };
 
-        const response = await fetch(`${bpmnAssistantUrl}/modify`, {
+        const response = await authFetch(`${bpmnAssistantUrl}/modify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -817,27 +926,70 @@ export default {
     },
     handleKeysUpdated() {
       // Refresh available providers after keys are updated
-      if (this.$refs.modelPicker) {
-        this.$refs.modelPicker.fetchAvailableProviders();
+      refreshAvailableProviders();
+    },
+    openSaveDialog() {
+      this.saveDiagramName = '';
+      this.saveIncludeConversation = true;
+      this.saveToNexus = false;
+      this.showSaveDialog = true;
+    },
+    async submitSaveDiagram() {
+      if (!this.saveDiagramName.trim()) {
+        return;
+      }
+
+      this.isSaving = true;
+      try {
+        const result = await saveDiagram(
+          this.saveDiagramName.trim(),
+          this.bpmnXml,
+          toRaw(this.process),
+          this.saveIncludeConversation ? toRaw(this.messages) : [],
+          this.saveToNexus
+        );
+        this.showSaveDialog = false;
+        if (result.nexus_sync_error) {
+          // The local save always succeeds even if Nexus sync failed - don't
+          // scare the user with an "error" color for work that's actually safe.
+          this.saveStatusMessage = `Diagram saved locally. Nexus sync failed: ${result.nexus_sync_error}`;
+          this.saveStatusColor = 'warning';
+        } else if (result.nexus_document_id) {
+          this.saveStatusMessage = 'Diagram saved and pushed to Nexus';
+          this.saveStatusColor = 'success';
+        } else {
+          this.saveStatusMessage = 'Diagram saved successfully';
+          this.saveStatusColor = 'success';
+        }
+        this.showSaveStatusSnackbar = true;
+      } catch (error) {
+        console.error('Error saving diagram:', error);
+        this.saveStatusMessage = error?.message || 'Failed to save diagram';
+        this.saveStatusColor = 'error';
+        this.showSaveStatusSnackbar = true;
+      } finally {
+        this.isSaving = false;
       }
     },
-    setHasAvailableProviders(hasProviders) {
-      this.hasAvailableProviders = hasProviders;
-      if (!hasProviders && !this.showApiKeysModal && this.isHostedVersion) {
-        this.showApiKeysModal = true;
-      }
+    loadMessages(messageHistory) {
+      this.messages = messageHistory || [];
+      this.clearError();
+      this.conversationHasImages = (messageHistory || []).some(
+        (m) => Array.isArray(m.images) && m.images.length > 0
+      );
+      this.$nextTick(() => {
+        this.scrollToBottom();
+      });
     },
   },
 };
 </script>
 
 <style scoped>
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500&display=swap');
-
 .chat-interface {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
   max-width: 600px;
   margin: 0 auto;
 }
@@ -845,10 +997,10 @@ export default {
 .sticky-top {
   position: sticky;
   top: 0;
-  background-color: white;
+  background-color: var(--ps-card);
   z-index: 1;
   padding: 4px 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  border-bottom: 1px solid var(--ps-border);
 }
 
 .message-container {
@@ -865,8 +1017,8 @@ export default {
 .input-area {
   margin-top: auto;
   padding: 16px;
-  background-color: white;
-  border-top: 1px solid rgba(0, 0, 0, 0.12);
+  background-color: var(--ps-card);
+  border-top: 1px solid var(--ps-border);
 }
 
 .input-wrapper {
@@ -884,18 +1036,9 @@ export default {
   flex-grow: 1;
 }
 
-.app-title {
-  font-family: 'Outfit', sans-serif;
-  font-size: 1.5rem;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-  background: linear-gradient(45deg, var(--v-primary-base), #666);
-  margin-bottom: 0;
-}
-
 .input-area.drag-over {
-  background-color: #e3f2fd;
-  border-color: #2196f3;
+  background-color: var(--ps-muted-bg);
+  border-color: var(--ps-primary);
 }
 
 .image-preview-container {

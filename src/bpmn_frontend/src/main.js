@@ -4,6 +4,7 @@ import "@mdi/font/css/materialdesignicons.css";
 import { createApp } from "vue";
 import App from "./App.vue";
 import router from "./router";
+import { setUnauthorizedHandler } from "./utils/http";
 
 // Vuetify
 import "vuetify/styles";
@@ -17,11 +18,31 @@ const vuetify = createVuetify({
   },
   components,
   directives,
+  theme: {
+    defaultTheme: "light",
+    themes: {
+      light: {
+        colors: {
+          primary: "#1d4ed8",
+          secondary: "#1396d4",
+          background: "#f0f4ff",
+          surface: "#ffffff",
+        },
+      },
+    },
+  },
+  defaults: {
+    global: {
+      style: "font-family: 'Outfit', sans-serif;",
+    },
+  },
 });
 
 const app = createApp(App);
 
 app.use(router);
 app.use(vuetify);
+
+setUnauthorizedHandler(() => router.push("/login"));
 
 app.mount("#app");

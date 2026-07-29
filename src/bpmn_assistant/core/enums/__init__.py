@@ -3,6 +3,7 @@ from .message_roles import MessageRole
 from .models import OpenAIModels, AnthropicModels
 from .output_modes import OutputMode
 from .providers import Provider
+from .roles import Role, ROLE_LEVEL
 
 __all__ = [
     "OpenAIModels",
@@ -12,4 +13,6 @@ __all__ = [
     "BPMNElementType",
     "EventDefinitionType",
     "MessageRole",
+    "Role",
+    "ROLE_LEVEL",
 ]

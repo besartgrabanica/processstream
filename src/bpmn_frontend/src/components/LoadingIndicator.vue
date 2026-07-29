@@ -53,11 +53,11 @@ export default {
 .message-bubble {
   padding: 10px 15px;
   border-radius: 18px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--ps-shadow-card);
   word-wrap: break-word;
   position: relative;
-  background-color: #f1f1f1;
-  color: #333;
+  background-color: var(--ps-muted-bg);
+  color: var(--ps-foreground);
   border-bottom-left-radius: 4px;
   display: inline-block;
 }
@@ -100,7 +100,7 @@ export default {
   font-size: 0.8em;
   opacity: 0.8;
   animation: fadeIn 0.5s ease-in;
-  color: #555;
+  color: var(--ps-muted);
 }
 
 @keyframes fadeIn {

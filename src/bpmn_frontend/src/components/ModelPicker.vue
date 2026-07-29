@@ -5,8 +5,9 @@
       placeholder="Select model"
       density="compact"
       :items="availableModels"
-      :modelValue="selectedModel"
+      :modelValue="modelSelectionState.selectedModel"
       @update:modelValue="onModelChange"
+      :disabled="!hasMinRole('superadmin') || isSaving"
       hide-details
       :list-props="{ density: 'compact' }"
       no-data-text="Please provide API keys"
@@ -18,6 +19,14 @@
 <script>
 import { bpmnAssistantUrl, isHostedVersion } from '../config';
 import { getApiKeys } from '../utils/apiKeys';
+import { authFetch } from '../utils/http';
+import { hasMinRole } from '../utils/auth';
+import { getActiveModel, setActiveModel } from '../utils/aiSettings';
+import {
+  modelSelectionState,
+  setSelectedModel,
+  setHasAvailableProviders,
+} from '../utils/modelSelection';
 
 const Models = Object.freeze({
   GPT_5_6_SOL: 'gpt-5.6-sol',
@@ -33,15 +42,10 @@ const Providers = Object.freeze({
 
 export default {
   name: 'ModelPicker',
-  props: {
-    hasImages: {
-      type: Boolean,
-      default: false,
-    },
-  },
   data() {
     return {
-      selectedModel: '',
+      modelSelectionState,
+      isSaving: false,
       models: [
         {
           value: Models.GPT_5_6_SOL,
@@ -69,24 +73,38 @@ export default {
   },
   computed: {
     availableModels() {
-      let filteredModels = this.models.filter((model) =>
+      return this.models.filter((model) =>
         this.availableProviders.includes(model.provider)
       );
-
-      // If images are uploaded, only show OpenAI models
-      if (this.hasImages) {
-        filteredModels = filteredModels.filter(
-          (model) => model.provider === Providers.OPENAI
-        );
-      }
-
-      return filteredModels;
+    },
+  },
+  watch: {
+    'modelSelectionState.refreshToken'() {
+      this.fetchAvailableProviders();
     },
   },
   methods: {
-    onModelChange(model) {
-      this.selectedModel = model;
-      this.$emit('select-model', model);
+    hasMinRole,
+    async onModelChange(model) {
+      this.isSaving = true;
+      try {
+        await setActiveModel(model);
+        setSelectedModel(model);
+      } catch (error) {
+        console.error('Failed to update the active model:', error);
+      } finally {
+        this.isSaving = false;
+      }
+    },
+    async fetchActiveModel() {
+      try {
+        const model = await getActiveModel();
+        if (model) {
+          setSelectedModel(model);
+        }
+      } catch (error) {
+        console.error('Failed to load the active model:', error);
+      }
     },
     async fetchAvailableProviders() {
       try {
@@ -103,7 +121,7 @@ export default {
           }
         } else {
           // Local mode: check backend (which uses .env file)
-          const response = await fetch(
+          const response = await authFetch(
             `${bpmnAssistantUrl}/available_providers`,
             {
               method: 'POST',
@@ -123,28 +141,23 @@ export default {
           );
         }
 
-        // Notify parent if no providers available
-        const hasProviders = this.availableProviders.length > 0;
-        this.$parent.setHasAvailableProviders(hasProviders);
-
-        if (this.availableProviders.includes(Providers.OPENAI)) {
-          this.onModelChange(Models.GPT_5_6_SOL);
-        } else if (this.availableProviders.includes(Providers.ANTHROPIC)) {
-          this.onModelChange(Models.OPUS_4_8);
-        }
+        setHasAvailableProviders(this.availableProviders.length > 0);
       } catch (error) {
         console.error('Error fetching available providers', error);
       }
     },
   },
   mounted() {
-    this.fetchAvailableProviders();
+    this.fetchActiveModel();
+    if (hasMinRole('superadmin')) {
+      this.fetchAvailableProviders();
+    }
   },
 };
 </script>
 
 <style scoped>
 .model-picker {
-  width: 200px;
+  width: 100%;
 }
 </style>

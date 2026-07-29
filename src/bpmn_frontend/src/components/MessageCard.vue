@@ -35,7 +35,7 @@ export default {
   },
   computed: {
     roleDisplay() {
-      return this.role === 'user' ? 'You' : 'BPMN Assistant';
+      return this.role === 'user' ? 'You' : 'ProcessStream';
     },
     sanitizedContent() {
       const formattedContent = (this.content || '')
@@ -99,27 +99,31 @@ export default {
 .message-bubble {
   padding: 10px 15px;
   border-radius: 18px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--ps-shadow-card);
   word-wrap: break-word;
   position: relative;
 }
 
 .message-user .message-bubble {
-  background-color: #e1f5fe;
-  color: #333;
+  background-color: var(--ps-primary);
+  color: #ffffff;
   border-bottom-right-radius: 4px;
 }
 
 .message-assistant .message-bubble {
-  background-color: #f1f1f1;
-  color: #333;
+  background-color: var(--ps-muted-bg);
+  color: var(--ps-foreground);
   border-bottom-left-radius: 4px;
 }
 
 .message-role {
   font-size: 0.8em;
-  color: #555;
+  color: var(--ps-muted);
   margin-bottom: 4px;
+}
+
+.message-user .message-role {
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .message-content {
